@@ -6,6 +6,7 @@ import { readEncrypted } from '@/lib/vault';
 import { db } from '@/lib/db';
 import { json, deny } from '@/lib/http';
 import { src } from '@/lib/share';
+import { getSummary } from '@/lib/summary';
 
 export const runtime = 'nodejs';
 export const maxDuration = 600;
@@ -35,8 +36,8 @@ function merge(orig, out) {
   return F;
 }
 
-function current() {
-  const F = src().d.focus?.active;
+async function current() {
+  const F = (await getSummary())?.focus || src().d.focus?.active;
   if (!F) return null;
   return { F, hash: crypto.createHash('sha1').update(JSON.stringify(F)).digest('hex').slice(0, 16) };
 }
@@ -44,7 +45,7 @@ function current() {
 export async function GET(req) {
   if ((await getRole()) !== 'family') return deny();
   const mode = new URL(req.url).searchParams.get('mode');
-  const c = current();
+  const c = await current();
   if (!c || !MODES[mode]) return json(null);
   try {
     const [row] = await db('insight_list', { key: `focus:${c.F.id}:${mode}` });
@@ -59,7 +60,7 @@ export async function POST(req) {
   const key = process.env.ANTHROPIC_API_KEY;
   if (!key) return json({ error: { message: 'The server has no API key.' } }, 428);
   const { mode = '' } = await req.json().catch(() => ({}));
-  const c = current();
+  const c = await current();
   if (!c || !MODES[mode]) return json({ error: { message: 'Unknown mode' } }, 400);
   const record = readEncrypted('ask-context.txt.enc').toString();
   const system = [

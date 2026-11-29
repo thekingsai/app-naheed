@@ -4,6 +4,7 @@ import { db } from '@/lib/db';
 import { json, deny } from '@/lib/http';
 import { extractNotes, notesBlock } from '@/lib/learn';
 import { uploadsBlock } from '@/lib/reader';
+import { getSummary } from '@/lib/summary';
 import { finalOf } from '@/lib/answers';
 import { autoImages, imagesKnown, readsBlock } from '@/lib/scanimages';
 
@@ -167,12 +168,13 @@ export async function POST(req) {
   const rules = readPlain('system-prompt.md').toString().replace('{{TODAY}}', 'given under CURRENT CONTEXT below').replace('{{ASKER}}', 'given under CURRENT CONTEXT below');
   const asker = who ? `${who}, one of Naheed's sons` : 'a family member (Imran or his brother Salman)';
   const record = readEncrypted('ask-context.txt.enc').toString();
+  const summ = await getSummary();
   const base = [
     { type: 'text', text: rules + '\n\n' + imagesKnown() },
     { type: 'text', text: "NAHEED'S COMPLETE RECORD:\n" + record, cache_control: { type: 'ephemeral', ttl: '1h' } },
     // the image reviews change rarely, so they get their own cache point after the record
     { type: 'text', text: readsBlock(reads), cache_control: { type: 'ephemeral', ttl: '1h' } },
-    { type: 'text', text: `CURRENT CONTEXT\nToday is ${today}. The person asking is ${asker}.\n\n` + notesBlock(notes, chats.map((c) => ({ ...c, content: finalOf(c.content) }))) + '\n\n' + uploadsBlock(uploads) + '\n\n' + apptBlock(appts) },
+    { type: 'text', text: `CURRENT CONTEXT\nToday is ${today}. The person asking is ${asker}.\n\n` + notesBlock(notes, chats.map((c) => ({ ...c, content: finalOf(c.content) }))) + '\n\n' + uploadsBlock(uploads) + '\n\n' + apptBlock(appts) + (summ ? `\n\nLATEST AI DOCTORS' SUMMARY (updated ${summ.at.slice(0, 10)}; supersedes the "Dashboard analysis" in the record):\n` + JSON.stringify({ todo: summ.todo, concerns: summ.concerns.map((c) => c.w + ': ' + c.d + '. ' + c.m), going_well: summ.good.map((g) => g.w + ': ' + g.d), focus: summ.focus }) : '') },
   ];
   const past = history.filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string').slice(-12)
     .map((m) => ({ role: m.role, content: finalOf(m.content).slice(0, 8000) }));
