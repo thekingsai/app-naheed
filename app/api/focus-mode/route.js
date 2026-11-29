@@ -65,21 +65,26 @@ export async function POST(req) {
   const record = readEncrypted('ask-context.txt.enc').toString();
   const system = [
     { type: 'text', text: "NAHEED'S COMPLETE RECORD:\n" + record, cache_control: { type: 'ephemeral', ttl: '1h' } },
-    { type: 'text', text: `You are one of the app's AI Doctors. Rewrite the family's Focus page about Naheed (72) in this style:\n${MODES[mode]}\nRules: keep every fact true to her record; never invent; keep what her real doctors said clearly attributed to them (name and date); the app's own views are the AI Doctors' views. Keep the safety warnings' meaning exactly. Return ONLY JSON with the same keys, the same array lengths and the same order as the input; rewrite only these text values: title, facts, whatsnew[].text, standing[].k and .v, timeline[].text, links[].title and .text, options[].title, .text and .her, home, warnings.call911, warnings.today, questions. No markdown.` },
+    { type: 'text', text: `You are one of the app's AI Doctors. Rewrite the family's Focus page about Naheed (${(() => { const n = new Date(); return n.getFullYear() - 1953 - (n < new Date(n.getFullYear(), 10, 8) ? 1 : 0); })()}) in this style:\n${MODES[mode]}\nRules: keep every fact true to her record; never invent; keep what her real doctors said clearly attributed to them (name and date); the app's own views are the AI Doctors' views. Keep the safety warnings' meaning exactly. Return ONLY JSON with the same keys, the same array lengths and the same order as the input; rewrite only these text values: title, facts, whatsnew[].text, standing[].k and .v, timeline[].text, links[].title and .text, options[].title, .text and .her, home, warnings.call911, warnings.today, questions. No markdown.` },
   ];
   const input = Object.fromEntries(Object.keys(TEXT).concat('warnings').map((k) => [k, c.F[k]]));
   try {
-    const r = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model: 'claude-opus-5-5', max_tokens: mode === 'technical' ? 12000 : 6000, system, messages: [{ role: 'user', content: JSON.stringify(input) }] }),
-    });
-    const j = await r.json();
-    if (!r.ok) throw new Error(j?.error?.message || `Model error ${r.status}`);
-    const t = (j.content || []).filter((x) => x.type === 'text').map((x) => x.text).join('');
-    const m = t.match(/\{[\s\S]*\}/);
-    if (!m) throw new Error('No JSON returned');
-    const F = merge(c.F, JSON.parse(m[0]));
+    // The rewrite is long JSON; if one attempt comes back malformed, ask once more.
+    let parsed = null, lastErr = null;
+    for (let attempt = 0; attempt < 2 && !parsed; attempt++) {
+      const r = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' },
+        body: JSON.stringify({ model: 'claude-opus-5-5', max_tokens: mode === 'technical' ? 16000 : 10000, system, messages: [{ role: 'user', content: JSON.stringify(input) + (attempt ? '\n\nReturn strictly valid JSON: escape any double quotes inside text values.' : '') }] }),
+      });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j?.error?.message || `Model error ${r.status}`);
+      const t = (j.content || []).filter((x) => x.type === 'text').map((x) => x.text).join('');
+      const m = t.match(/\{[\s\S]*\}/);
+      try { if (!m) throw new Error('No JSON returned'); parsed = JSON.parse(m[0]); } catch (e) { lastErr = e; }
+    }
+    if (!parsed) throw lastErr || new Error('No JSON returned');
+    const F = merge(c.F, parsed);
     await db('insight_set', { key: `focus:${c.F.id}:${mode}`, kind: 'focus', title: `Focus · ${mode}`, body: JSON.stringify(F), detail: null, hash: c.hash, model: 'claude-opus-5-5', by: who || 'Family' });
     return json({ mode, focus: F });
   } catch (e) {

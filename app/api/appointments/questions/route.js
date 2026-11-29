@@ -6,7 +6,7 @@ import { json, deny } from '@/lib/http';
 export const runtime = 'nodejs';
 export const maxDuration = 300;
 
-const PROMPT = `You are the AI Doctor helping Naheed's family (she is 72) get ready for an upcoming appointment. Her complete record is above; the appointment is below.
+const PROMPT = `You are the AI Doctor helping Naheed's family (she is ${(() => { const n = new Date(); return n.getFullYear() - 1953 - (n < new Date(n.getFullYear(), 10, 8) ? 1 : 0); })()}) get ready for an upcoming appointment. Her complete record is above; the appointment is below.
 Write under these bold labels:
 **Why this visit matters**: one or two lines linking the visit to what is going on in her record now (recent results, symptoms, medicines, open orders), with dates.
 **Questions to ask**: 4 to 6 specific questions, most important first, each with a short "why" from her record.
