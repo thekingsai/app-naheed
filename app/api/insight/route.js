@@ -3,6 +3,7 @@ import { getRole, getWho } from '@/lib/session';
 import { readEncrypted } from '@/lib/vault';
 import { db } from '@/lib/db';
 import { json, deny } from '@/lib/http';
+import { mergedTests } from '@/lib/labmerge';
 import { insightItem, recentKeys } from '@/lib/insights';
 
 export const runtime = 'nodejs';
@@ -58,8 +59,8 @@ export async function GET(req) {
   const u = new URL(req.url), key = u.searchParams.get('key');
   if (u.searchParams.get('recent')) return json(recentKeys());
   try {
-    const list = await db('insight_list', key ? { key, detail: 'true' } : {});
-    const out = list.filter((x) => key || !String(x.key).startsWith('appt:')).map((x) => { const it = insightItem(x.key); return { ...x, stale: !!(it && x.data_hash && it.hash !== x.data_hash) }; });
+    const [list, tests] = await Promise.all([db('insight_list', key ? { key, detail: 'true' } : {}), mergedTests()]);
+    const out = list.filter((x) => key || !String(x.key).startsWith('appt:')).map((x) => { const it = insightItem(x.key, tests); return { ...x, stale: !!(it && x.data_hash && it.hash !== x.data_hash) }; });
     return json(key ? out[0] || null : out);
   } catch { return json(key ? null : []); }
 }
@@ -71,7 +72,7 @@ export async function POST(req) {
   const key = process.env.ANTHROPIC_API_KEY;
   if (!key) return json({ error: { message: 'The server has no API key.' } }, 428);
   const { key: k = '' } = await req.json().catch(() => ({}));
-  const it = insightItem(k);
+  const it = insightItem(k, await mergedTests());
   if (!it) return json({ error: { message: 'Unknown item' } }, 404);
   const record = readEncrypted('ask-context.txt.enc').toString();
   const sys = (role) => [{ type: 'text', text: "NAHEED'S COMPLETE RECORD:\n" + record, cache_control: { type: 'ephemeral', ttl: '1h' } }, { type: 'text', text: role }];
